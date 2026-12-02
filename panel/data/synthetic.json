@@ -1,53 +1,64 @@
 {
   "version": 1,
-  "source": {"kind": "synthetic", "label": "分支、汇合与 Blocks 合成回放"},
-  "updatedAt": "2026-01-01T00:00:00Z",
+  "source": {"kind": "synthetic", "label": "分叉与汇合", "scope": "示例工作流", "status": "ok"},
+  "updatedAt": "2026-01-01T08:24:00Z",
+  "topologyComplete": true,
   "hosts": [
-    {"id": "mac", "title": "SIM-20 · 双端验收", "state": "occupied", "machineIdle": false, "releaseCondition": "等待当前验收任务终态、资源释放和无活动进程的实机探测。"},
-    {"id": "windows", "title": "SIM-21 · 原构建派工", "state": "receipt_unknown", "machineIdle": true, "releaseCondition": "等待原提交的精确回执并核验资源释放。", "blockers": [{"kind": "evidence", "target": "SIM-21 原派工回执", "text": "实机空闲，原认领继续占槽。"}]},
-    {"id": "linux-runner-01", "name": "Linux Runner", "title": "合成构建槽", "state": "available", "machineIdle": true}
+    {"id": "linux-01", "name": "Linux 01", "title": "T-102 · 实现服务", "state": "occupied", "machineIdle": false,
+      "releaseCondition": "当前尝试结束并确认执行资源释放。"},
+    {"id": "integrated", "name": "集成槽", "title": "已有集成环境占用", "state": "receipt_unknown", "machineIdle": true,
+      "releaseCondition": "确认此前提交回执和环境释放。"}
   ],
   "cloud": {
-    "limit": 3, "available": 0, "complete": true,
+    "available": 1,
+    "limit": 2,
+    "complete": true,
     "tasks": [
-      {"id": "cloud-a", "title": "SIM-30 · 补齐资料查询", "state": "accepted", "providerState": "running"},
-      {"id": "cloud-b", "title": "SIM-31 · 生成调试补丁", "state": "accepted", "providerState": "running"},
-      {"id": "cloud-c", "title": "SIM-32 · 生成测试数据", "state": "claimed", "note": "等待提供方受理回执。"},
-      {"id": "cloud-d", "title": "SIM-33 · 合成用例整理", "state": "completed", "providerState": "finished"}
+      {"id": "scan", "title": "检查依赖索引", "state": "accepted", "providerState": "running"}
     ]
   },
   "cards": [
+    {"id": "T-101", "title": "确认接口契约", "state": "completed", "dependsOn": []},
     {
-      "id": "SIM-20",
-      "title": "SIM-20 · 双端验收与合并",
+      "id": "T-102", "title": "实现服务", "state": "accepted", "dependsOn": ["T-101"],
+      "currentAttemptId": "attempt-02",
+      "attempts": [
+        {"id": "attempt-01", "state": "failed", "executor": "Cloud", "updatedAt": "2026-01-01T08:08:00Z"},
+        {"id": "attempt-02", "state": "running", "executor": "Linux 01", "startedAt": "2026-01-01T08:16:00Z",
+          "updatedAt": "2026-01-01T08:23:00Z"}
+      ],
       "nodes": [
-        {"id": "blocks", "title": "SIM-12 · 测试账号就绪", "state": "blocked", "blockers": [{"kind": "authorization", "target": "合成测试账号使用授权", "text": "等待验收负责人确认。"}]},
-        {"id": "implementation", "title": "实现", "state": "completed"},
-        {"id": "mac", "title": "Mac 验收", "state": "accepted", "dependsOn": ["implementation"]},
-        {"id": "win", "title": "Windows 验收", "state": "blocked", "dependsOn": ["implementation", "blocks"], "blockers": [{"kind": "card", "target": "SIM-12", "text": "等待 Blocks 上游完成。"}, {"kind": "slot", "target": "Windows 单槽", "text": "等待 SIM-21 派工对账。"}]},
-        {"id": "review", "title": "独立审查", "state": "claimed", "dependsOn": ["implementation"]},
-        {"id": "merge", "title": "合并", "state": "blocked", "dependsOn": ["mac", "win", "review"], "blockers": [{"kind": "evidence", "target": "两端验收与审查记录", "text": "等待三条阶段汇合。"}]}
+        {"id": "prepare", "title": "准备", "state": "completed"},
+        {"id": "implement", "title": "实现", "state": "running", "dependsOn": ["prepare"]}
       ]
     },
     {
-      "id": "SIM-90",
-      "title": "SIM-90 · 缺失与成环",
-      "nodes": [
-        {"id": "implementation", "title": "实现", "state": "unknown", "dependsOn": ["SIM-89"]},
-        {"id": "review", "title": "审查", "state": "blocked", "dependsOn": ["merge"]},
-        {"id": "merge", "title": "合并", "state": "blocked", "dependsOn": ["review"]}
+      "id": "T-103", "title": "搭建集成环境", "state": "blocked", "dependsOn": ["T-101"],
+      "blockers": [{"kind": "slot", "target": "集成槽", "text": "上游已完成，等待执行资源释放。"}]
+    },
+    {
+      "id": "T-104", "title": "汇总交付", "state": "blocked", "dependsOn": ["T-102", "T-103"],
+      "blockers": [
+        {"kind": "card", "target": "T-102", "text": "等待实现服务完成。"},
+        {"kind": "card", "target": "T-103", "text": "等待集成环境就绪。"}
       ]
-    }
+    },
+    {"id": "T-105", "title": "更新开发文档", "state": "ready", "dependsOn": []},
+    {"id": "T-090", "title": "整理归档样本", "state": "completed", "dependsOn": []}
   ],
   "queue": {
+    "updatedAt": "2026-01-01T08:24:00Z",
     "ordered": [
-      {"id": "SIM-40", "title": "SIM-40 · 更新测试清单", "state": "candidate", "routes": ["Mac"]},
-      {"id": "SIM-02", "title": "SIM-02 · 补充合成样本", "state": "candidate", "routes": ["Windows"]},
-      {"id": "SIM-05", "title": "SIM-05 · 扩展模板测试", "state": "blocked", "routes": ["Cloud"], "blockers": [{"kind": "slot", "target": "Cloud", "text": "等待一个并行槽。"}]}
+      {"id": "T-105", "title": "T-105 · 更新开发文档", "state": "ready", "routes": ["Cloud"]},
+      {"id": "T-103", "title": "T-103 · 搭建集成环境", "state": "blocked", "routes": ["集成槽"],
+        "blockers": [{"kind": "slot", "target": "集成槽", "text": "上游完成，等待槽位。"}]}
     ],
     "blocked": [
-      {"id": "SIM-20", "title": "SIM-20 · 双端验收与合并", "state": "accepted", "blockers": [{"kind": "card", "target": "SIM-12", "text": "上游 Blocks 未完成。"}, {"kind": "slot", "target": "Windows 单槽", "text": "占用待对账。"}, {"kind": "evidence", "target": "远端 CI", "text": "等待当前提交的检查结果。"}, {"kind": "authorization", "target": "合成测试账号使用授权", "text": "等待验收负责人确认。"}]},
-      {"id": "SIM-21", "title": "SIM-21 · Windows 原构建", "state": "receipt_unknown", "blockers": [{"kind": "evidence", "target": "原提交精确回执", "text": "仍在对账。"}]}
+      {"id": "T-104", "title": "T-104 · 汇总交付", "state": "blocked",
+        "blockers": [
+          {"kind": "card", "target": "T-102", "text": "等待实现服务完成。"},
+          {"kind": "card", "target": "T-103", "text": "等待集成环境就绪。"}
+        ]}
     ]
   }
 }

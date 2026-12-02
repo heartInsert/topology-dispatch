@@ -4,17 +4,19 @@
 
 A read-only Orca sidebar for task-card dependencies, dispatch queues, and execution capacity. It visualizes exported snapshots from any scheduler that implements the v1 format. The bundled demo uses synthetic data. The interface is currently in Simplified Chinese.
 
-![横向执行图，已展开 Windows 验收节点的详情](media/dag.png)
+![跨卡执行图，已选中等待集成槽的任务卡](media/dag.png)
 
 ## 安装与使用
 
 需要 Orca 1.4.246 或更新版本。可在 Orca 的插件设置从 GitHub 仓库 `heartInsert/topology-dispatch` 安装，或在收录后从 Orca 社区目录搜索「Topology Dispatch」。安装时 Orca 会请求运行沙箱面板的同意。
 
-- **现在在跑**查看调度器提供的主机槽位、释放条件以及 Cloud 并行任务。
-- **单卡执行图**从左到右显示依赖。点选节点后，图下方显示该节点的证据、阻塞原因及链接。窄侧栏支持图内左右滚动。
-- **接下来派什么**按快照提供的顺序显示候选及阻塞，保留认领、受理和回执未知等状态。
+- **任务拓扑**是首页。显示当前尝试、跨卡依赖与调度顺序。点选卡片可查看阻塞原因、直接上游、已知下游及来源链接。卡内阶段可从详情打开。
+- **执行与槽位**列出执行卡、尚未确认执行的卡，以及调度器提供的资源状态和释放条件。
+- **候选队列**按调度快照提供的顺序显示队列和阻塞。图上的拓扑层展示依赖，队列顺序由调度器决定。
 
-启动时显示合成示例。选择「打开本地快照…」可导入自己的 [v1 快照](DATA.md)。导入仅在当前面板内存中使用。插件声明零额外 Orca 权限。快照中的外部链接由点击触发，经 Orca 打开。
+首页默认聚焦正在执行、待确认和可派发卡及其相邻卡。可切换查看全部。窄侧栏会把队列中的首个明确可派发条目提到图上方，较长的执行图可在图内横向滚动。
+
+启动时显示合成示例。选择「打开本地快照…」可导入自己的 [v1 快照](DATA.md)。旧快照仍可打开，跨卡边缺失时会提示。导入仅在当前面板内存中使用。过期、历史或采集失败的快照使用上次观测措辞。插件声明零额外 Orca 权限，外部链接由用户点击后经 Orca 打开。
 
 ## 开发验证
 

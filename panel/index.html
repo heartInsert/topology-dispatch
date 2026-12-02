@@ -11,15 +11,15 @@
   <header class="masthead">
     <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none"><path d="M7 14h5m0 0 5-7h4m-9 7 5 7h4M4 14a2 2 0 1 0 4 0 2 2 0 1 0-4 0m17-7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m0 14a2 2 0 1 0 4 0 2 2 0 1 0-4 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><h1>Topology Dispatch</h1><span class="readonly">只读</span></div>
     <div class="source-line"><button type="button" class="source-button" id="demo">合成示例</button><button type="button" class="source-button" id="import">打开本地快照…</button></div>
-    <div class="source-line snapshot-meta"><span id="source"></span><span id="timestamp"></span></div>
+    <div class="source-line snapshot-meta"><span id="source"></span><span id="timestamp"></span><span id="quality" role="status"></span></div>
     <input type="file" accept=".json,application/json" id="file" hidden>
     <p id="status" role="status" hidden></p>
   </header>
   <nav class="tabs" aria-label="派单视图" role="tablist">
-    <button id="tab-running" role="tab" aria-controls="content" aria-selected="true" data-view="running">现在在跑</button>
-    <button id="tab-graph" role="tab" aria-controls="content" aria-selected="false" tabindex="-1" data-view="graph">单卡执行图</button>
-    <button id="tab-queue" role="tab" aria-controls="content" aria-selected="false" tabindex="-1" data-view="queue">接下来派什么</button>
+    <button id="tab-board" role="tab" aria-controls="content" aria-selected="true" data-view="board">任务拓扑</button>
+    <button id="tab-running" role="tab" aria-controls="content" aria-selected="false" tabindex="-1" data-view="running">执行与槽位</button>
+    <button id="tab-queue" role="tab" aria-controls="content" aria-selected="false" tabindex="-1" data-view="queue">候选队列</button>
   </nav>
-  <main id="content" role="tabpanel" aria-labelledby="tab-running" tabindex="0"></main>
+  <main id="content" role="tabpanel" aria-labelledby="tab-board" tabindex="0"></main>
 </body>
 </html>
