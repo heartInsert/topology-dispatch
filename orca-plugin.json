@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 2,
+  "id": "topology-dispatch",
+  "name": "Topology Dispatch",
+  "version": "0.1.3",
+  "description": "Visualize task-card dependencies, dispatch queues, and execution slots from local snapshots.",
+  "repository": "https://github.com/heartInsert/topology-dispatch",
+  "license": "MIT",
+  "screenshots": [
+    {
+      "path": "media/dag.png",
+      "alt": "从左到右的合成任务依赖图，已展开 Windows 验收节点的详情",
+      "caption": "从左到右查看依赖，点选节点查看详情。图中使用合成数据。"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.246"
+  },
+  "execution": "sandboxed-ui",
+  "pluginApi": 1,
+  "contributes": {
+    "panels": [
+      {
+        "id": "topology-dispatch",
+        "title": "Topology Dispatch",
+        "icon": "activity",
+        "entry": "panel/index.html"
+      }
+    ]
+  },
+  "capabilities": []
+}
