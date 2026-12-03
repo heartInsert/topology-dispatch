@@ -2,6 +2,7 @@ import {
   dispatchCards, graphLayers, hostState, impactedCards, kindLabels, observation,
   providerLabels, readSnapshot, reasonLabels, stateLabels, taskGraph, validUrl,
 } from './model.mjs';
+import { followBotFeed } from './bot-feed.mjs';
 
 const content = document.querySelector('#content');
 const source = document.querySelector('#source');
@@ -9,6 +10,11 @@ const file = document.querySelector('#file');
 const status = document.querySelector('#status');
 const timestamp = document.querySelector('#timestamp');
 const quality = document.querySelector('#quality');
+const botButton = document.querySelector('#bot');
+const botSetup = document.querySelector('#bot-setup');
+const feedChoice = document.querySelector('#feed-choice');
+const feedSelect = document.querySelector('#feed-select');
+const plugin = globalThis.orca?.plugin;
 const tabs = [...document.querySelectorAll('[role=tab]')];
 const format = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -23,6 +29,9 @@ let focusBoardControl;
 let resizeObserver;
 let freshnessTimer;
 let loadSequence = 0;
+let stopFeed;
+let feedProblem = false;
+let activeFeed = 'default';
 
 function element(tag, className, ...children) {
   const node = document.createElement(tag);
@@ -33,7 +42,7 @@ function element(tag, className, ...children) {
 
 function notice(text) {
   status.hidden = !text;
-  status.textContent = text ?? '';
+  if (status.textContent !== (text ?? '')) status.textContent = text ?? '';
 }
 
 function observedTime(value) {
@@ -58,7 +67,7 @@ function cardPill(card) {
 function refreshObservation() {
   clearTimeout(freshnessTimer);
   if (!snapshot) return;
-  const current = observation(snapshot);
+  const current = feedProblem ? { label: 'Bot 数据读取异常 · 上次观测', lastSeen: true } : observation(snapshot);
   const context = [snapshot.source.scope ?? '覆盖范围未提供', current.label];
   if (snapshot.source.status === 'partial' && current.label !== '部分数据') context.push('部分数据');
   const label = context.join(' · ');
@@ -76,28 +85,29 @@ function refreshObservation() {
   if (current.staleAt) freshnessTimer = setTimeout(refreshObservation, Math.max(0, current.staleAt - Date.now()));
 }
 
+function externalLink(description, url) {
+  const destination = validUrl(url);
+  if (!destination) return element('span', 'reference', description + '（无链接）');
+  const anchor = element('a', 'external', description + ' ↗');
+  anchor.href = destination;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  anchor.addEventListener('click', async event => {
+    if (!globalThis.orca?.shell?.openExternal) return;
+    event.preventDefault();
+    try {
+      const result = await globalThis.orca.shell.openExternal(destination);
+      notice(result?.opened === false ? '链接未打开。' : '');
+    } catch {
+      notice('Orca 无法打开这个链接。');
+    }
+  });
+  return anchor;
+}
+
 function links(items = []) {
   if (!items?.length) return null;
-  return element('div', 'links', ...items.map(({ label, kind, url }) => {
-    const description = kindLabels[kind] + ' · ' + label;
-    const destination = validUrl(url);
-    if (!destination) return element('span', 'reference', description + '（无链接）');
-    const anchor = element('a', 'external', description + ' ↗');
-    anchor.href = destination;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    anchor.addEventListener('click', async event => {
-      if (!globalThis.orca?.shell?.openExternal) return;
-      event.preventDefault();
-      try {
-        const result = await globalThis.orca.shell.openExternal(destination);
-        notice(result?.opened === false ? '链接未打开。' : '');
-      } catch {
-        notice('Orca 无法打开这个链接。');
-      }
-    });
-    return anchor;
-  }));
+  return element('div', 'links', ...items.map(({ label, kind, url }) => externalLink(kindLabels[kind] + ' · ' + label, url)));
 }
 
 function blockers(items) {
@@ -219,6 +229,7 @@ function graph(nodes, options = {}) {
       options.inspect ? element('span', 'card-key', node.id) : null,
       element('span', 'stage-name', node.title), options.inspect ? cardPill(node) : pill(node.state));
     entry.type = 'button';
+    entry.dataset.nodeId = node.id;
     entry.setAttribute('aria-controls', inspector.id);
     entry.addEventListener('click', () => {
       selected = selected?.id === node.id ? undefined : node;
@@ -308,7 +319,7 @@ function cardLink(card) {
 
 function executionSection(cards) {
   const running = cards.filter(card => card.state === 'running');
-  const pending = cards.filter(card => ['claimed', 'accepted', 'receipt_unknown'].includes(card.state));
+  const pending = cards.filter(card => ['claimed', 'accepted', 'receipt_unknown', 'in_progress'].includes(card.state));
   const rows = running.map(card => element('li', 'activity-row',
     element('div', 'row-head', cardLink(card), cardPill(card)),
     element('div', 'activity-meta',
@@ -349,8 +360,9 @@ function showBoard() {
   });
   const hasKnownEdges = cards.some(card => Array.isArray(card.dependsOn));
   const missingUpstream = cards.some(card => card.dependsOn?.some(id => !byId.has(id)));
-  const coverage = snapshot.topologyComplete === true ? (missingUpstream ? '快照缺少部分上游卡' : null) : snapshot.topologyComplete === false ?
-    '依赖数据不完整' : hasKnownEdges ? '依赖覆盖范围未知' : '快照未提供跨卡依赖';
+  const coverage = snapshot.topologyComplete === true ? (missingUpstream ? '快照缺少部分上游卡' : null) :
+    !hasKnownEdges ? '快照未提供跨卡依赖' :
+    snapshot.topologyComplete === false ? '依赖数据不完整' : '依赖覆盖范围未知';
   const graphView = shown.length ? graph(shown, {
     allNodes: cards,
     label: '横向跨卡执行图',
@@ -382,7 +394,7 @@ function showBoard() {
           attempt.updatedAt ? element('span', null, '更新 ', observedTime(attempt.updatedAt)) : null,
           links(attempt.links)) :
           card.currentAttemptId ? element('p', 'graph-warning', '当前尝试记录缺失') : null,
-        history.length ? element('details', 'card-info',
+        history.length ? element('details', 'card-info attempt-history',
           element('summary', null, '历史尝试 · ' + history.length + ' 次'),
           ...history.map(entry => element('div', 'attempt-info',
             element('span', null, entry.id + ' · ' + (entry.executor ?? '执行位置未提供')),
@@ -445,7 +457,12 @@ function showQueue() {
 function render() {
   resizeObserver?.disconnect();
   focusBoardControl = undefined;
-  source.textContent = snapshot?.source.label ?? '';
+  const botSource = activeFeed === 'default' ? 'Bot 数据 · ' : 'Bot 数据 · ' + activeFeed + ' · ';
+  source.textContent = snapshot ? (stopFeed ? botSource : '') + snapshot.source.label : '';
+  if (!snapshot) {
+    quality.textContent = '';
+    quality.classList.remove('last-seen');
+  }
   timestamp.replaceChildren(...(snapshot ? [observedTime(snapshot.updatedAt)] : []));
   content.replaceChildren(...(snapshot ? { running: showRunning, board: showBoard, queue: showQueue }[view]() :
     [element('p', 'empty', '当前没有可显示的快照。')]).filter(Boolean));
@@ -467,6 +484,69 @@ function setView(next, focus = false) {
   render();
 }
 
+function stopBot() {
+  stopFeed?.();
+  stopFeed = undefined;
+  feedProblem = false;
+  botButton.setAttribute('aria-pressed', 'false');
+  feedChoice.hidden = true;
+}
+
+function replaceBotSnapshot(value) {
+  const next = readSnapshot(value);
+  const left = content.querySelector('.graph-scroll')?.scrollLeft;
+  const active = document.activeElement;
+  const key = active?.dataset.nodeId;
+  const historyOpen = content.querySelector('.attempt-history')?.open;
+  snapshot = next;
+  feedProblem = false;
+  render();
+  const refreshedHistory = content.querySelector('.attempt-history');
+  if (refreshedHistory && historyOpen) refreshedHistory.open = true;
+  const scroll = content.querySelector('.graph-scroll');
+  if (scroll && left != null) scroll.scrollLeft = left;
+  if (key) {
+    const node = [...content.querySelectorAll('[data-node-id]')].find(node => node.dataset.nodeId === key);
+    (node ?? content).focus({ preventScroll: true });
+  }
+}
+
+function showFeeds(feeds) {
+  const names = [...new Set(['default', ...feeds, activeFeed])];
+  const existing = Array.from(feedSelect.options, option => option.value);
+  if (names.length !== existing.length || names.some((name, index) => name !== existing[index])) {
+    feedSelect.replaceChildren(...names.map(name => new Option(name === 'default' ? '默认流程' : name, name)));
+  }
+  feedSelect.value = activeFeed;
+  feedChoice.hidden = names.length < 2;
+}
+
+function startBot() {
+  if (!plugin?.request || stopFeed) return;
+  ++loadSequence;
+  snapshot = undefined;
+  selectedCardId = undefined;
+  phaseCardId = undefined;
+  showAll = false;
+  botButton.setAttribute('aria-pressed', 'true');
+  notice('正在读取 Bot 数据…');
+  render();
+  stopFeed = followBotFeed(plugin, {
+    feed: activeFeed,
+    onSnapshot: replaceBotSnapshot,
+    onFeeds: showFeeds,
+    onStatus(state) {
+      feedProblem = state !== 'ready' && Boolean(snapshot);
+      if (state === 'empty') {
+        if (!snapshot) botSetup.open = true;
+        notice(snapshot ? 'Bot 快照不再可用，保留上次接收的数据。' : '尚未收到 Bot 快照。');
+      } else if (state === 'error') notice(snapshot ? 'Bot 快照读取失败，保留上次接收的数据。' : 'Bot 数据连接失败。');
+      else notice('');
+      refreshObservation();
+    },
+  });
+}
+
 async function load(selectedFile) {
   const sequence = ++loadSequence;
   try {
@@ -481,6 +561,7 @@ async function load(selectedFile) {
     }
     const data = readSnapshot(value);
     if (sequence !== loadSequence) return;
+    stopBot();
     snapshot = data;
     selectedCardId = undefined;
     phaseCardId = undefined;
@@ -503,10 +584,21 @@ for (const [index, tab] of tabs.entries()) {
   });
 }
 document.querySelector('#demo').addEventListener('click', () => load());
+document.querySelector('#bot-setup-link').append(externalLink(
+  '打开安装与调用指南', 'https://github.com/heartInsert/topology-dispatch#bot-setup'));
+botButton.hidden = typeof plugin?.request !== 'function';
+botButton.addEventListener('click', startBot);
+feedSelect.addEventListener('change', () => {
+  activeFeed = feedSelect.value;
+  stopBot();
+  startBot();
+});
 document.querySelector('#import').addEventListener('click', () => file.click());
 file.addEventListener('change', () => {
   if (file.files[0]) load(file.files[0]);
   file.value = '';
 });
-render();
-load();
+if (botButton.hidden) {
+  render();
+  load();
+} else startBot();

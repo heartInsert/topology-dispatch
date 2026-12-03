@@ -70,6 +70,10 @@ select {
 .source-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .source-button { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 5px 8px; font-size: 12px; }
 .source-button:hover { background: var(--quiet-wash); }
+.source-button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.feed-choice { display: flex; align-items: center; gap: 7px; margin-top: 7px; font-size: 12px; }
+.feed-choice[hidden] { display: none; }
+.feed-choice select { min-width: 0; }
 .snapshot-meta { color: var(--muted); font-size: 12px; margin-top: 7px; overflow-wrap: anywhere; }
 #quality { color: var(--accent); }
 #quality.last-seen { color: var(--warning); }

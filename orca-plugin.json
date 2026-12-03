@@ -2,9 +2,10 @@
   "manifestVersion": 2,
   "id": "topology-dispatch",
   "name": "Topology Dispatch",
-  "version": "0.2.0",
-  "description": "Visualize task-card dependencies, dispatch queues, and execution slots from local snapshots.",
+  "version": "0.3.0",
+  "description": "Visualize task-card dependencies, dispatch queues, and execution slots from bot-published snapshots.",
   "repository": "https://github.com/heartInsert/topology-dispatch",
+  "homepage": "https://github.com/heartInsert/topology-dispatch#bot-setup",
   "license": "MIT",
   "screenshots": [
     {
@@ -16,7 +17,8 @@
   "engines": {
     "orca": ">=1.4.246"
   },
-  "execution": "sandboxed-ui",
+  "execution": "trusted-worker",
+  "main": "bridge/worker.mjs",
   "pluginApi": 1,
   "contributes": {
     "panels": [

@@ -10,7 +10,13 @@
 <body>
   <header class="masthead">
     <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none"><path d="M7 14h5m0 0 5-7h4m-9 7 5 7h4M4 14a2 2 0 1 0 4 0 2 2 0 1 0-4 0m17-7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m0 14a2 2 0 1 0 4 0 2 2 0 1 0-4 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><h1>Topology Dispatch</h1><span class="readonly">只读</span></div>
-    <div class="source-line"><button type="button" class="source-button" id="demo">合成示例</button><button type="button" class="source-button" id="import">打开本地快照…</button></div>
+    <div class="source-line"><button type="button" class="source-button" id="bot" hidden>Bot 数据</button><button type="button" class="source-button" id="demo">合成示例</button><button type="button" class="source-button" id="import">打开本地快照…</button></div>
+    <label class="feed-choice" id="feed-choice" hidden>流程 <select id="feed-select"></select></label>
+    <details class="card-info" id="bot-setup">
+      <summary>Bot 接入说明</summary>
+      <p class="note">给负责投递的 Bot 添加 Topology Dispatch 技能。它可以用已有权限读取 Jira 或 Orca 事项，并将数据发到当前 Orca。</p>
+      <div id="bot-setup-link" class="links"></div>
+    </details>
     <div class="source-line snapshot-meta"><span id="source"></span><span id="timestamp"></span><span id="quality" role="status"></span></div>
     <input type="file" accept=".json,application/json" id="file" hidden>
     <p id="status" role="status" hidden></p>

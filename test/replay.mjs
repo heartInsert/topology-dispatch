@@ -1,16 +1,26 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { readFile, mkdir } from 'node:fs/promises';
+import { readFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import activate from '../bridge/worker.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PANEL_PLAYWRIGHT_MODULE ?? 'playwright-core');
 const out = process.argv[2];
-const root = new URL('../panel/', import.meta.url);
+const root = new URL('../', import.meta.url);
 const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript', json: 'application/json' };
 const server = createServer(async (request, response) => {
-  const name = request.url === '/' ? 'index.html' : request.url.slice(1);
-  if (!/^(?:data\/)?[\w.-]+\.(?:html|css|mjs|json)$/.test(name)) {
+  if (request.url === '/') {
+    response.writeHead(302, { Location: '/panel/index.html' }).end();
+    return;
+  }
+  const name = request.url.slice(1);
+  if (!/^panel\/(?:data\/)?[\w.-]+\.(?:html|css|mjs|json)$/.test(name) &&
+      name !== 'skills/topology-dispatch/scripts/snapshot.mjs') {
     response.writeHead(404).end();
     return;
   }
@@ -24,6 +34,8 @@ const server = createServer(async (request, response) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 
 let browser;
+let isolatedProfile;
+const originalProfile = process.env.ORCA_USER_DATA_PATH;
 try {
   browser = await chromium.launch({ executablePath: process.env.PANEL_CHROME_PATH });
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
@@ -185,7 +197,122 @@ try {
   await card('T-102').waitFor();
   assert.deepEqual(errors, []);
   console.log('Chromium replay passed: card-first workflow, live-versus-observed statuses, 340/280 px sidebars, focus, links, import and old snapshots.');
+
+  isolatedProfile = await mkdtemp(join(tmpdir(), 'topology-feed-browser-'));
+  process.env.ORCA_USER_DATA_PATH = isolatedProfile;
+  const handlers = new Map();
+  activate({ panels: { handle(name, handler) { handlers.set(name, handler); } } });
+  const feedPage = await browser.newPage({ viewport: { width: 676, height: 920 } });
+  feedPage.on('pageerror', error => errors.push(error));
+  await feedPage.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+  let reads = 0;
+  await feedPage.exposeFunction('workerRequest', (name, input) => {
+    ++reads;
+    return handlers.get(name)(input, {});
+  });
+  await feedPage.addInitScript(() => {
+    globalThis.orca = { plugin: { request: (name, input) => globalThis.workerRequest(name, input) } };
+  });
+  await feedPage.clock.install({ time: new Date() });
+  await feedPage.goto(origin);
+  await feedPage.getByText(/尚未收到 Bot 快照/).waitFor();
+  const setup = feedPage.getByRole('link', { name: /打开安装与调用指南/ });
+  await setup.waitFor();
+  assert.equal(await setup.getAttribute('href'), 'https://github.com/heartInsert/topology-dispatch#bot-setup');
+  if (out) await feedPage.screenshot({ path: out + '/bot-setup.png', animations: 'disabled' });
+  await feedPage.getByText('Bot 接入说明', { exact: true }).click();
+  assert.equal(await feedPage.getByText('合成回放', { exact: true }).count(), 0);
+  const publish = (format, data, feed = 'default') => {
+    const script = fileURLToPath(new URL('../tools/publish-snapshot.mjs', import.meta.url));
+    const reply = execFileSync(process.execPath, [script, '--format', format, '--feed', feed, '-'], {
+      input: JSON.stringify(data), encoding: 'utf8',
+    });
+    assert.equal(JSON.parse(reply).ok, true);
+  };
+  const poll = () => feedPage.clock.fastForward(5200);
+  const feedGraph = feedPage.getByRole('region', { name: '横向跨卡执行图' });
+  const item = feedGraph.getByRole('button', { name: /^ITEM-21/ });
+  publish('orca-items', { ok: true, result: { botName: '示例 Bot', items: [
+    { number: 21, title: '回放事项', status: 'in_progress' },
+  ] } });
+  await poll();
+  await item.waitFor();
+  assert.match(await item.innerText(), /处理中/);
+  await item.click();
+  const details = feedPage.getByRole('region', { name: '任务卡详情' });
+  await details.getByText(/Orca 事项 · #21/).waitFor();
+  const current = () => new Date().toISOString();
+  publish('snapshot', {
+    version: 1, source: { kind: 'projection', label: 'Jira 调度投影', scope: '示例项目', status: 'ok' },
+    updatedAt: current(), topologyComplete: true,
+    cards: [
+      { id: 'ENG-1', title: '确认接口', state: 'completed', dependsOn: [] },
+      { id: 'ENG-2', title: '实现服务', state: 'running', dependsOn: ['ENG-1'],
+        links: [{ kind: 'jira', label: 'ENG-2', url: 'https://example.test/browse/ENG-2' }] },
+    ],
+  });
+  await poll();
+  const jiraCard = feedGraph.getByRole('button', { name: /^ENG-2/ });
+  await jiraCard.waitFor();
+  await feedPage.waitForFunction(() => document.querySelectorAll('.edges path').length === 1);
+  await jiraCard.click();
+  const jiraLink = details.getByRole('link', { name: /Jira · ENG-2/ });
+  assert.equal(await jiraLink.getAttribute('href'), 'https://example.test/browse/ENG-2');
+  if (out) await feedPage.screenshot({ path: out + '/bot-feed.png', animations: 'disabled' });
+
+  await writeFile(join(isolatedProfile, 'topology-dispatch-feed', 'snapshot.json'), '{bad');
+  await poll();
+  await feedPage.getByText('Bot 快照读取失败，保留上次接收的数据。', { exact: true }).waitFor();
+  assert.match(await jiraCard.innerText(), /上次观测在跑/);
+  assert.equal(await jiraCard.getAttribute('aria-pressed'), 'true');
+
+  publish('orca-jira', { ok: true, result: [
+    { key: 'ENG-2', title: '实现服务', url: 'https://example.test/browse/ENG-2', status: { categoryKey: 'indeterminate' } },
+  ] });
+  await poll();
+  await feedPage.getByText('快照未提供跨卡依赖', { exact: true }).waitFor();
+  assert.match(await jiraCard.innerText(), /处理中/);
+  assert.equal(await jiraCard.getAttribute('aria-pressed'), 'true');
+  await feedPage.getByRole('button', { name: '合成示例', exact: true }).click();
+  await feedGraph.getByRole('button', { name: /^T-102/ }).waitFor();
+  const settledReads = reads;
+  await feedPage.clock.fastForward(15_000);
+  assert.equal(reads, settledReads);
+  await feedPage.getByRole('button', { name: 'Bot 数据', exact: true }).click();
+  await jiraCard.waitFor();
+  publish('snapshot', {
+    version: 1, source: { kind: 'projection', label: '部署流程' }, updatedAt: current(),
+    cards: [{ id: 'DEPLOY-1', title: 'Linux 验收', state: 'ready', dependsOn: [] }],
+  }, 'release-check');
+  await poll();
+  const feedPicker = feedPage.getByRole('combobox', { name: '流程' });
+  await feedPicker.waitFor();
+  assert.equal(await feedPicker.inputValue(), 'default');
+  await feedPicker.selectOption('release-check');
+  await feedGraph.getByRole('button', { name: /^DEPLOY-1/ }).waitFor();
+  assert.equal(await jiraCard.count(), 0);
+  await feedPage.setViewportSize({ width: 340, height: 820 });
+  await feedPage.waitForFunction(() => document.documentElement.scrollWidth === document.documentElement.clientWidth);
+  if (out) await feedPage.screenshot({ path: out + '/named-feed.png', animations: 'disabled' });
+  await feedPicker.selectOption('default');
+  await jiraCard.waitFor();
+  await writeFile(join(isolatedProfile, 'topology-dispatch-feed', 'snapshot.json'), '{bad');
+  const emptyPage = await browser.newPage();
+  emptyPage.on('pageerror', error => errors.push(error));
+  await emptyPage.exposeFunction('workerRequest', (name, input) => handlers.get(name)(input, {}));
+  await emptyPage.addInitScript(() => {
+    globalThis.orca = { plugin: { request: (name, input) => globalThis.workerRequest(name, input) } };
+  });
+  await emptyPage.goto(origin);
+  await emptyPage.getByText('Bot 数据连接失败。', { exact: true }).waitFor();
+  await emptyPage.getByRole('combobox', { name: '流程' }).selectOption('release-check');
+  await emptyPage.getByRole('region', { name: '横向跨卡执行图' }).getByRole('button', { name: /^DEPLOY-1/ }).waitFor();
+  assert.deepEqual(errors, []);
+  console.log('Chromium Bot feed passed: real publisher and worker handler, host bridge stand-in, automatic refresh, invalid update recovery and named workflow switching.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));
+  if (originalProfile == null) delete process.env.ORCA_USER_DATA_PATH;
+  else process.env.ORCA_USER_DATA_PATH = originalProfile;
+  if (isolatedProfile) await rm(isolatedProfile, { recursive: true, force: true });
 }
